@@ -1,0 +1,15 @@
+# OS / файловый мусор
+.DS_Store
+Thumbs.db
+
+# IDE / редакторы
+.idea/
+.vscode/
+
+# Логи
+*.log
+
+# Окружение
+.env
+.env.*
+!.env.example
