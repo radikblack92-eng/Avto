@@ -1,0 +1,77 @@
+{
+  "colors": {
+    "bg-900": "#121212",
+    "surface-800": "#1C1C1E",
+    "accent": "#FF8A00",
+    "text-primary": "#FFFFFF",
+    "text-secondary": "#AEAEB2",
+    "border": "#2A2A2C",
+    "success": "#32D74B",
+    "warning": "#FFD60A",
+    "danger": "#FF453A"
+  },
+  "radius": {
+    "card": "16px",
+    "button": "12px",
+    "chip": "8px"
+  },
+  "spacing": [8, 12, 16, 24, 32],
+  "motion": {
+    "easing": "cubic-bezier(.2,.9,.2,1)",
+    "transition": "200-300ms",
+    "progressFill": "300ms",
+    "criticalPulse": "600ms",
+    "odometerGlow": "300ms",
+    "fabRipple": "250ms",
+    "timelineAccordion": "300ms"
+  },
+  "components": {
+    "Header": {
+      "height": "56px",
+      "borderBottom": "1px solid #2A2A2C",
+      "icons": ["Car", "Settings"]
+    },
+    "OdometerCard": {
+      "height": "160-200px",
+      "radius": "card",
+      "background": "surface-800"
+    },
+    "StatusCard": {
+      "size": "160x110px",
+      "radius": "12px",
+      "border": "neutral-700",
+      "progressHeight": "6px"
+    },
+    "FAB": {
+      "size": "64px",
+      "position": "fixed bottom-right 24px",
+      "icon": "Plus"
+    },
+    "TimelineItem": {
+      "line": "center 1px #2A2A2C",
+      "marker": "accent",
+      "accordion": "300ms"
+    },
+    "Modal": {
+      "surface": "surface-800",
+      "radius": "card",
+      "overlay": "black 60%"
+    }
+  },
+  "progressThresholds": [
+    { "min": 0, "max": 70, "color": "success", "behavior": "OK, no CTA" },
+    { "min": 70, "max": 90, "color": "warning", "behavior": "Soft banner and reminder CTA" },
+    { "min": 90, "max": 100, "color": "danger", "behavior": "Inline service CTA" },
+    { "min": 100, "color": "danger", "behavior": "Pulsing overdue badge and push" }
+  ],
+  "api": {
+    "getVehicle": "GET /vehicle/{id}",
+    "getCheckpoints": "GET /vehicle/{id}/checkpoints",
+    "postService": "POST /vehicle/{id}/service",
+    "postNotification": "POST /notifications/schedule"
+  },
+  "icons": {
+    "library": "lucide-react",
+    "used": ["Car", "Settings", "Droplets", "Wrench", "Sparkles", "Bell", "CalendarClock", "AlertTriangle", "Plus", "House", "History"]
+  }
+}

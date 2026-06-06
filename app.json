@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "LogDrive",
+    "slug": "logdrive",
+    "scheme": "avtojournal",
+    "version": "1.0.7",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/adaptive-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#111827"
+    },
+    "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "android": {
+      "package": "com.radikblack.avtojournal",
+      "versionCode": 22,
+      "permissions": ["INTERNET"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#111827"
+      }
+    }
+  }
+}

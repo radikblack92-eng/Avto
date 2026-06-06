@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: logdrive-proxy
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: LOGDRIVE_AI_PROXY_PORT
+        value: "8787"
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: TAKPRODAM_SUBID
+        value: logdrive
+      - key: YANDEX_MARKET_AFFILIATE_TAG
+        value: logdrive
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAKPRODAM_API_KEY
+        sync: false
+      - key: TAKPRODAM_SOURCE_ID
+        sync: false
+      - key: LOGDRIVE_PROXY_API_KEY
+        sync: false
+      - key: LOGDRIVE_PROXY_ALLOWED_ORIGINS
+        sync: false

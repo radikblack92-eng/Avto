@@ -5,6 +5,11 @@ Thumbs.db
 # IDE / редакторы
 .idea/
 .vscode/
+.cursor/
+
+# Временные / отладочные дампы
+bugreport-*.zip
+tmp-*.json
 
 # Логи
 *.log
@@ -13,3 +18,26 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+env/production.env
+
+# Node.js
+node_modules/
+dist/
+.expo/
+.expo-shared/
+web-build/
+
+# Кэш инструментов
+.vite/
+*.tsbuildinfo
+
+# Android release signing (не коммитить!)
+android/keystore.properties
+android/local.properties
+android/app/logdrive-release.keystore
+android/app/rustore-release.keystore
+android/RUSTORE-SIGNING.local.txt
+android/signing/
+android/app/build/
+android/build/
+android/.gradle/
