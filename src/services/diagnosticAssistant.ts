@@ -14,6 +14,7 @@ import type {
   VehicleState,
 } from "../types";
 import { LOGDRIVE_AI_PROXY_URL, LOGDRIVE_PROXY_API_KEY } from "../config/env";
+import { buildContextualFallback } from "./contextualFallback";
 
 interface DiagnoseVehiclePayload {
   vehicle: VehicleState;
@@ -68,7 +69,92 @@ function makePartTag(
 }
 
 function buildVehicleQuery(vehicle: VehicleState, partName: string) {
-  return `${partName} ${vehicle.make} ${vehicle.model} ${vehicle.year}`;
+  const base = `${partName} ${vehicle.make} ${vehicle.model} ${vehicle.year}`;
+  return vehicle.vin ? `${base} ${vehicle.vin}` : base;
+}
+
+export type DiagnosticSource = "proxy" | "demo_local" | "demo_fallback";
+
+export interface DiagnoseVehicleResult {
+  report: DiagnosticReport;
+  source: DiagnosticSource;
+  statusMessage?: string;
+}
+
+export const DIAGNOSTIC_FOLLOW_UPS = [
+  {
+    id: "urgent",
+    label: "Насколько срочно?",
+    buildQuestion: (symptom: string) =>
+      `По симптому «${symptom.slice(0, 80)}»: насколько срочно обращаться к механику и можно ли ездить?`,
+  },
+  {
+    id: "first_check",
+    label: "С чего начать?",
+    buildQuestion: (symptom: string) =>
+      `По симптому «${symptom.slice(0, 80)}»: что проверить в первую очередь своими силами?`,
+  },
+  {
+    id: "parts",
+    label: "Какие детали?",
+    buildQuestion: (symptom: string) =>
+      `Какие запчасти стоит подобрать для случая: ${symptom.slice(0, 100)}?`,
+  },
+] as const;
+
+export const DIAGNOSTIC_PRESETS = [
+  { id: "knock", label: "Стук", text: "Слышу стук на передней подвеске при проезде кочек и неровностей." },
+  {
+    id: "overheat",
+    label: "Перегрев",
+    text: "Двигатель перегревается в пробке, стрелка температуры уходит в красную зону.",
+  },
+  {
+    id: "check_engine",
+    label: "Check Engine",
+    text: "Горит Check Engine, двигатель иногда троит на холостом ходу.",
+  },
+  {
+    id: "consumption",
+    label: "Расход вырос",
+    text: "Расход топлива вырос за последний месяц, что проверить в первую очередь?",
+  },
+  {
+    id: "oil",
+    label: "Какое масло",
+    text: "Какое моторное масло и допуск выбрать для моего двигателя?",
+  },
+  {
+    id: "brakes",
+    label: "Тормоза",
+    text: "При торможении слышу скрип, педаль стала мягче — что проверить?",
+  },
+  {
+    id: "journal",
+    label: "По журналу",
+    text: "__journal__",
+  },
+] as const;
+
+export function buildJournalPresetQuestion(payload: DiagnoseVehiclePayload): string {
+  const fuelEntries = payload.fuelEntries ?? [];
+  if (fuelEntries.length >= 2) {
+    const sorted = [...fuelEntries].sort((a, b) => b.date.localeCompare(a.date));
+    const recent = sorted.slice(0, 3).filter((e) => e.distance_km > 0);
+    if (recent.length >= 2) {
+      const avgRecent =
+        recent.reduce((sum, e) => sum + (e.liters / e.distance_km) * 100, 0) / recent.length;
+      return `По журналу заправок: средний расход около ${avgRecent.toFixed(1)} л/100 км. Почему расход мог вырасти за последний месяц и что проверить?`;
+    }
+  }
+
+  const serviceCount = payload.serviceRecords?.length ?? 0;
+  if (serviceCount > 0) {
+    const latest = payload.serviceRecords?.[0];
+    return `По журналу обслуживания: последняя запись «${latest?.title}». Что стоит проверить дальше по пробегу ${payload.mileage.toLocaleString("ru-RU")} км?`;
+  }
+
+  return "Проанализируй мой журнал в приложении: топливо, масло, ТО и пробег. На что обратить внимание в первую очередь?";
 }
 
 function getSuspensionScenario(vehicle: VehicleState): {
@@ -310,7 +396,7 @@ function getOilScenario(vehicle: VehicleState): {
   };
 }
 
-function getDefaultScenario(): {
+function getTransmissionScenario(vehicle: VehicleState): {
   summary: string;
   likely_causes: DiagnosticCause[];
   checks: string[];
@@ -318,23 +404,333 @@ function getDefaultScenario(): {
 } {
   return {
     summary:
-      "Я могу помочь по диагностике, обслуживанию, маслу, топливу, расходам и подбору деталей. Уточните условия: когда проявляется вопрос, какой пробег, что уже менялось и что изменилось после последнего обслуживания.",
+      "Симптомы похожи на проблему АКПП или сцепления. Не продолжайте агрессивную езду: рывки и запах гари часто указывают на перегрев или износ фрикционов.",
     likely_causes: [
       {
         id: makeId("cause"),
-        title: "Требуется уточнение симптома",
-        confidence: 35,
-        explanation:
-          "Описание пока слишком общее, поэтому нельзя уверенно выделить один узел.",
+        title: "Низкий уровень или старость ATF",
+        confidence: 62,
+        explanation: "Просроченная замена масла в АКПП даёт рывки, пробуксовку и запах гари.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Гидротрансформатор или соленоиды",
+        confidence: 38,
+        explanation: "Пинки при трогании и задержка включения передач могут быть связаны с гидроблоком.",
       },
     ],
     checks: [
-      "Уточнить условия: скорость, температура двигателя, поворот/торможение/разгон.",
-      "Сравнить симптом с последними ремонтами в истории обслуживания.",
-      "Проверить пробег с момента последней замены масла, фильтров и ремня ГРМ.",
+      "Проверить уровень и цвет масла АКПП на прогретом двигателе.",
+      "Считать ошибки АКПП через OBD2, если есть.",
+      "Уточнить, когда последний раз меняли масло в коробке.",
+      "Не буксовать и не буксировать авто на АКПП.",
     ],
-    part_tags: [],
+    part_tags: [
+      makePartTag("Масло АКПП", buildVehicleQuery(vehicle, "масло акпп atf"), "Двигатель", 62),
+      makePartTag("Фильтр АКПП", buildVehicleQuery(vehicle, "фильтр акпп"), "Двигатель", 34),
+    ],
   };
+}
+
+function getBatteryScenario(vehicle: VehicleState): {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+} {
+  return {
+    summary:
+      "Похоже на проблему пуска или зарядки. Сначала проверьте АКБ и клеммы, затем генератор — иначе можно ошибочно менять стартер.",
+    likely_causes: [
+      {
+        id: makeId("cause"),
+        title: "Разряженный или изношенный аккумулятор",
+        confidence: 71,
+        explanation: "Медленный поворот стартера и тусклый свет часто связаны с падением ёмкости АКБ.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Генератор или окисленные клеммы",
+        confidence: 46,
+        explanation: "Если АКБ разряжается после коротких поездок, стоит проверить заряд и массу клемм.",
+      },
+    ],
+    checks: [
+      "Измерить напряжение АКБ на холодную и после запуска.",
+      "Осмотреть клеммы и массу на кузове.",
+      "Проверить ток зарядки генератора у механика.",
+      "Уточнить возраст аккумулятора и условия хранения.",
+    ],
+    part_tags: [
+      makePartTag("Аккумулятор", buildVehicleQuery(vehicle, "аккумулятор автомобильный"), "Электрика", 71),
+      makePartTag("Ремень генератора", buildVehicleQuery(vehicle, "ремень генератора"), "Электрика", 38),
+    ],
+  };
+}
+
+function getTiresScenario(vehicle: VehicleState): {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+} {
+  return {
+    summary:
+      "Симптомы могут быть связаны с шинами или балансировкой. Неравномерный износ и вибрация влияют и на расход топлива, и на безопасность.",
+    likely_causes: [
+      {
+        id: makeId("cause"),
+        title: "Низкое давление или неравномерный износ",
+        confidence: 64,
+        explanation: "Подспущенные шины увеличивают расход и перегрев, краевой износ указывает на развал.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Дисбаланс или деформация диска",
+        confidence: 40,
+        explanation: "Вибрация на скорости часто появляется после удара в яму или износа шин.",
+      },
+    ],
+    checks: [
+      "Проверить давление всех колёс по табличке на кузове.",
+      "Осмотреть протектор на пятна износа и глубину.",
+      "Сделать балансировку и проверить развал-схождение.",
+      "Проверить состояние подшипников ступиц при вибрации.",
+    ],
+    part_tags: [
+      makePartTag("Шины летние", buildVehicleQuery(vehicle, "шины летние"), "Ходовая", 58),
+      makePartTag("Датчик давления TPMS", buildVehicleQuery(vehicle, "датчик давления шин"), "Электрика", 22),
+    ],
+  };
+}
+
+function getOverheatingScenario(vehicle: VehicleState): {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+  safety_note: string;
+} {
+  return {
+    summary:
+      "Перегрев двигателя — опасный симптом. Сначала оцените уровень ОЖ, работу вентилятора и утечки. Не продолжайте езду при стрелке в красной зоне или паре из-под капота.",
+    likely_causes: [
+      {
+        id: makeId("cause"),
+        title: "Низкий уровень или утечка антифриза",
+        confidence: 66,
+        explanation:
+          "Потеря ОЖ снижает эффективность охлаждения и быстро приводит к перегреву даже при исправном термостате.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Неисправен термостат или помпа",
+        confidence: 54,
+        explanation:
+          "Заклинивший термостат или слабая помпа не обеспечивают циркуляцию жидкости в радиаторе.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Вентилятор или засор радиатора",
+        confidence: 43,
+        explanation:
+          "На холостом ходу без вентилятора температура растёт; грязный радиатор ухудшает отвод тепла.",
+      },
+    ],
+    checks: [
+      "Остановиться и дать двигателю остыть — не открывать крышку бачка на горячую.",
+      "На холодную проверить уровень ОЖ и следы подтеков под машиной.",
+      "Осмотреть патрубки, радиатор и привод вентилятора.",
+      "Проверить, включается ли вентилятор при прогреве на холостом ходу.",
+    ],
+    part_tags: [
+      makePartTag("Термостат", buildVehicleQuery(vehicle, "термостат двигателя"), "Двигатель", 54),
+      makePartTag("Помпа охлаждения", buildVehicleQuery(vehicle, "помпа водяная"), "Двигатель", 48),
+      makePartTag(
+        "Антифриз",
+        buildVehicleQuery(vehicle, "антифриз охлаждающая жидкость"),
+        "Двигатель",
+        40,
+      ),
+    ],
+    safety_note:
+      "При постоянном перегреве, паре из-под капота или падении мощности не эксплуатируйте авто — вызовите эвакуатор или механика.",
+  };
+}
+
+function getClimateScenario(vehicle: VehicleState): {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+} {
+  return {
+    summary:
+      "Похоже на проблему климатической системы. Слабое охлаждение или отсутствие тепла часто связаны с уровнем фреона, компрессором или засором радиатора печки.",
+    likely_causes: [
+      {
+        id: makeId("cause"),
+        title: "Низкий уровень хладагента или утечка",
+        confidence: 60,
+        explanation: "Кондиционер перестаёт холодить при утечке фреона или неисправности компрессора.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Засор радиатора печки или краник",
+        confidence: 42,
+        explanation: "Если не греет в салоне, проверьте уровень ОЖ и проходимость печки.",
+      },
+    ],
+    checks: [
+      "Проверить, работает ли вентилятор печки на всех скоростях.",
+      "Осмотреть радиатор кондиционера на повреждения.",
+      "Проверить уровень антифриза и следы утечек.",
+      "Диагностику кондиционера лучше делать на станции с манометрами.",
+    ],
+    part_tags: [
+      makePartTag("Фильтр салона", buildVehicleQuery(vehicle, "фильтр салона угольный"), "Электрика", 48),
+      makePartTag("Радиатор кондиционера", buildVehicleQuery(vehicle, "радиатор кондиционера"), "Электрика", 36),
+    ],
+  };
+}
+
+function getJournalInsightScenario(payload: DiagnoseVehiclePayload): {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+} {
+  const fuelEntries = payload.fuelEntries ?? [];
+  const sortedFuel = [...fuelEntries].sort((a, b) => b.date.localeCompare(a.date));
+  const recentTanks = sortedFuel
+    .filter((e) => e.distance_km > 0)
+    .slice(0, 4)
+    .map((e) => (e.liters / e.distance_km) * 100);
+  const avgConsumption =
+    recentTanks.length > 0
+      ? recentTanks.reduce((sum, value) => sum + value, 0) / recentTanks.length
+      : 0;
+
+  const vinHint = payload.vehicle.vin ? ` VIN ${payload.vehicle.vin} учтён для подбора деталей.` : "";
+
+  return {
+    summary:
+      avgConsumption > 0
+        ? `По журналу заправок средний расход около ${avgConsumption.toFixed(1)} л/100 км. Сравните последние баки с более ранними, проверьте давление шин, свечи, фильтры и стиль езды.${vinHint}`
+        : `В журнале есть данные по обслуживанию, но мало заправок для анализа расхода. Добавьте 2–3 заправки с пробегом между ними — тогда смогу точнее сравнить динамику.${vinHint}`,
+    likely_causes: [
+      {
+        id: makeId("cause"),
+        title: "Сезон или режим езды",
+        confidence: 52,
+        explanation: "Зимний прогрев, короткие поездки и пробки часто дают рост расхода без поломки.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Обслуживание по пробегу",
+        confidence: 44,
+        explanation: "Просроченные свечи, фильтры или тормоза могут проявляться через расход и вибрации.",
+      },
+    ],
+    checks: [
+      "Сравнить расход по последним 3–4 бакам, а не по одной заправке.",
+      "Проверить историю ТО и масла в приложении.",
+      "Проверить давление шин и отсутствие ошибок Check Engine.",
+      "Если расход вырос резко — осмотреть подтеки и тормозные суппорта.",
+    ],
+    part_tags: [
+      makePartTag("Воздушный фильтр", buildVehicleQuery(payload.vehicle, "воздушный фильтр"), "Двигатель", 46),
+      makePartTag("Свечи зажигания", buildVehicleQuery(payload.vehicle, "свечи зажигания"), "Двигатель", 40),
+    ],
+  };
+}
+
+type MockScenario = {
+  summary: string;
+  likely_causes: DiagnosticCause[];
+  checks: string[];
+  part_tags: DiagnosticPartTag[];
+  safety_note?: string;
+};
+
+function pickMockScenario(payload: DiagnoseVehiclePayload): MockScenario {
+  const normalizedSymptoms = payload.symptoms.toLowerCase();
+
+  if (/журнал|по журналу|за месяц|заправк/.test(normalizedSymptoms)) {
+    return getJournalInsightScenario(payload);
+  }
+  if (/перегрев|перегрева|температур|антифриз|охлажд|кипит|пар из/.test(normalizedSymptoms)) {
+    return getOverheatingScenario(payload.vehicle);
+  }
+  if (/акпп|коробк|передач|сцеплен|рывк|пробукс/.test(normalizedSymptoms)) {
+    return getTransmissionScenario(payload.vehicle);
+  }
+  if (/аккумулятор|акб|не завод|стартер|разряд|клемм/.test(normalizedSymptoms)) {
+    return getBatteryScenario(payload.vehicle);
+  }
+  if (/шин|давлен|протектор|вибрац|баланс/.test(normalizedSymptoms)) {
+    return getTiresScenario(payload.vehicle);
+  }
+  if (/кондиционер|климат|печк|обогрев|фреон|не дует/.test(normalizedSymptoms)) {
+    return getClimateScenario(payload.vehicle);
+  }
+  if (/стук|кочк|подвес|люфт|хруст/.test(normalizedSymptoms)) {
+    return getSuspensionScenario(payload.vehicle);
+  }
+  if (/расход|топлив|бензин|дизел|жрет|жрёт/.test(normalizedSymptoms)) {
+    return getFuelConsumptionScenario(payload.vehicle);
+  }
+  if (/масл|вязкост|долив|угар/.test(normalizedSymptoms)) {
+    return getOilScenario(payload.vehicle);
+  }
+  if (/p03|троит|дерга|холост|зажиган|check|чек/.test(normalizedSymptoms)) {
+    return getEngineScenario(payload.vehicle);
+  }
+  if (/тормоз|колод|диск|биени|педал/.test(normalizedSymptoms)) {
+    return getBrakeScenario(payload.vehicle);
+  }
+
+  return buildContextualFallback(payload);
+}
+
+function getFallbackStatusMessage(error: unknown): string {
+  if (error instanceof TypeError) {
+    return "Нет связи с сервером AI. Проверьте интернет и адрес прокси (EXPO_PUBLIC_LOGDRIVE_AI_PROXY_URL).";
+  }
+
+  if (error instanceof Error) {
+    if (/401|403/.test(error.message)) {
+      return "Сервер AI отклонил запрос. Проверьте ключ прокси в настройках.";
+    }
+    if (/50\d|502|503|504/.test(error.message)) {
+      return "Сервер AI временно недоступен. Показан локальный демо-разбор.";
+    }
+    if (/AI proxy URL is not configured/.test(error.message)) {
+      return "Адрес прокси не настроен. Показан локальный демо-разбор.";
+    }
+  }
+
+  return "Не удалось получить ответ от сервера. Показан локальный демо-разбор.";
+}
+
+function getMarketFallbackStatusMessage(error: unknown): string {
+  if (error instanceof TypeError) {
+    return "Нет связи с сервером маркета. Проверьте интернет и адрес прокси.";
+  }
+
+  if (error instanceof Error) {
+    if (/401|403/.test(error.message)) {
+      return "Сервер маркета отклонил запрос. Проверьте ключ прокси.";
+    }
+    if (/50\d|502|503|504/.test(error.message)) {
+      return "Сервер маркета временно недоступен. Показаны демо-ссылки на поиск.";
+    }
+    if (/Market proxy URL is not configured/.test(error.message)) {
+      return "Адрес прокси не настроен. Показаны демо-ссылки на поиск.";
+    }
+  }
+
+  return "Не удалось загрузить предложения. Показаны демо-ссылки на поиск в маркетплейсах.";
 }
 
 async function diagnoseVehicleSymptomsWithMock(
@@ -342,19 +738,7 @@ async function diagnoseVehicleSymptomsWithMock(
 ): Promise<DiagnosticReport> {
   await delay(450);
 
-  const normalizedSymptoms = payload.symptoms.toLowerCase();
-  const scenario =
-    /стук|кочк|подвес|люфт|скрип|хруст/.test(normalizedSymptoms)
-      ? getSuspensionScenario(payload.vehicle)
-      : /расход|топлив|бензин|дизел|жрет|жрёт/.test(normalizedSymptoms)
-        ? getFuelConsumptionScenario(payload.vehicle)
-        : /масл|вязкост|долив|угар|фильтр/.test(normalizedSymptoms)
-          ? getOilScenario(payload.vehicle)
-          : /p03|троит|дерга|холост|зажиган|check|чек/.test(normalizedSymptoms)
-            ? getEngineScenario(payload.vehicle)
-            : /тормоз|колод|диск|биени|педал|скрип/.test(normalizedSymptoms)
-              ? getBrakeScenario(payload.vehicle)
-              : getDefaultScenario();
+  const scenario = pickMockScenario(payload);
 
   const recentServiceHint =
     payload.serviceRecords && payload.serviceRecords.length > 0
@@ -376,7 +760,8 @@ async function diagnoseVehicleSymptomsWithMock(
     symptoms: payload.symptoms.trim(),
     summary: `${scenario.summary}${recentServiceHint}${garageContextHint}`,
     safety_note:
-      "Это предварительная рекомендация, а не окончательный диагноз. Для узлов безопасности подтвердите неисправность у механика перед покупкой деталей.",
+      scenario.safety_note ??
+      "Это предварительная рекомендация, а не окончательный диагноз. При симптомах безопасности (тормоза, рулевое, утечки, перегрев) обратитесь к механику до покупки деталей.",
     likely_causes: scenario.likely_causes,
     checks: scenario.checks,
     part_tags: scenario.part_tags,
@@ -390,6 +775,7 @@ function getProxyHeaders() {
 
   if (LOGDRIVE_PROXY_API_KEY) {
     headers.Authorization = `Bearer ${LOGDRIVE_PROXY_API_KEY}`;
+    headers["X-LogDrive-Proxy-Key"] = LOGDRIVE_PROXY_API_KEY;
   }
 
   return headers;
@@ -411,9 +797,13 @@ function getMarketProxyEndpoint() {
   return `${LOGDRIVE_AI_PROXY_URL.replace(/\/$/, "")}/market/search`;
 }
 
+interface ProxyDiagnosticResponse extends DiagnosticReport {
+  ai_mode?: "live" | "demo-fallback";
+}
+
 async function diagnoseVehicleSymptomsWithProxy(
   payload: DiagnoseVehiclePayload,
-): Promise<DiagnosticReport> {
+): Promise<{ report: DiagnosticReport; aiMode?: "live" | "demo-fallback" }> {
   const endpoint = getAiProxyEndpoint();
 
   if (!endpoint) {
@@ -430,20 +820,41 @@ async function diagnoseVehicleSymptomsWithProxy(
     throw new Error(`AI proxy failed with ${response.status}`);
   }
 
-  return (await response.json()) as DiagnosticReport;
+  const data = (await response.json()) as ProxyDiagnosticResponse;
+  const { ai_mode: aiMode, ...report } = data;
+  return { report, aiMode };
 }
 
 export async function diagnoseVehicleSymptoms(
   payload: DiagnoseVehiclePayload,
-): Promise<DiagnosticReport> {
+): Promise<DiagnoseVehicleResult> {
   if (!LOGDRIVE_AI_PROXY_URL) {
-    return diagnoseVehicleSymptomsWithMock(payload);
+    const report = await diagnoseVehicleSymptomsWithMock(payload);
+    return {
+      report,
+      source: "demo_local",
+      statusMessage:
+        "Прокси не настроен — локальный демо-разбор без отправки данных на сервер.",
+    };
   }
 
   try {
-    return await diagnoseVehicleSymptomsWithProxy(payload);
-  } catch {
-    return diagnoseVehicleSymptomsWithMock(payload);
+    const { report, aiMode } = await diagnoseVehicleSymptomsWithProxy(payload);
+    if (aiMode === "demo-fallback") {
+      return {
+        report,
+        source: "demo_fallback",
+        statusMessage: "Gemini временно недоступен — показан резервный разбор на сервере.",
+      };
+    }
+    return { report, source: "proxy" };
+  } catch (error) {
+    const report = await diagnoseVehicleSymptomsWithMock(payload);
+    return {
+      report,
+      source: "demo_fallback",
+      statusMessage: getFallbackStatusMessage(error),
+    };
   }
 }
 
@@ -517,7 +928,16 @@ function makeOffer(
     compatibility_note: vehicle
       ? `Проверьте совместимость с ${vehicle.make} ${vehicle.model} ${vehicle.year} перед покупкой.`
       : "Проверьте совместимость по VIN или параметрам автомобиля перед покупкой.",
+    is_demo: true,
   };
+}
+
+export type MarketplaceSearchSource = DiagnosticSource;
+
+export interface MarketplaceSearchResult {
+  offers: MarketplaceOffer[];
+  source: MarketplaceSearchSource;
+  statusMessage?: string;
 }
 
 async function searchMarketplaceOffersWithMock({
@@ -562,19 +982,38 @@ async function searchMarketplaceOffersWithProxy(
   }
 
   const data = (await response.json()) as { offers?: MarketplaceOffer[] };
-  return Array.isArray(data.offers) ? data.offers : [];
+  if (!Array.isArray(data.offers)) {
+    return [];
+  }
+
+  return data.offers.map((offer) => ({
+    ...offer,
+    is_demo: offer.is_demo ?? false,
+  }));
 }
 
 export async function searchMarketplaceOffers(
   payload: MarketplaceSearchPayload,
-): Promise<MarketplaceOffer[]> {
+): Promise<MarketplaceSearchResult> {
   if (!LOGDRIVE_AI_PROXY_URL) {
-    return searchMarketplaceOffersWithMock(payload);
+    const offers = await searchMarketplaceOffersWithMock(payload);
+    return {
+      offers,
+      source: "demo_local",
+      statusMessage:
+        "Прокси не настроен — показаны демо-ссылки на поиск в маркетплейсах.",
+    };
   }
 
   try {
-    return await searchMarketplaceOffersWithProxy(payload);
-  } catch {
-    return searchMarketplaceOffersWithMock(payload);
+    const offers = await searchMarketplaceOffersWithProxy(payload);
+    return { offers, source: "proxy" };
+  } catch (error) {
+    const offers = await searchMarketplaceOffersWithMock(payload);
+    return {
+      offers,
+      source: "demo_fallback",
+      statusMessage: getMarketFallbackStatusMessage(error),
+    };
   }
 }

@@ -1,3 +1,5 @@
+import { buildContextualFallback } from "./contextual-fallback.mjs";
+
 const allowedSystems = new Set(["Двигатель", "Трансмиссия", "Электрика", "Ходовая", "Кузов"]);
 
 function makeId(prefix) {
@@ -245,31 +247,54 @@ function getOilScenario(vehicle) {
   };
 }
 
-function getDefaultScenario() {
+function getOverheatingScenario(vehicle) {
   return {
     summary:
-      "Я могу помочь по диагностике, обслуживанию, маслу, топливу, расходам и подбору деталей. Уточните условия: когда проявляется вопрос, какой пробег, что уже менялось и что изменилось после последнего обслуживания.",
+      "Перегрев двигателя — опасный симптом. Сначала оцените уровень ОЖ, работу вентилятора и утечки. Не продолжайте езду при стрелке в красной зоне или паре из-под капота.",
     likely_causes: [
       {
         id: makeId("cause"),
-        title: "Требуется уточнение симптома",
-        confidence: 35,
+        title: "Низкий уровень или утечка антифриза",
+        confidence: 66,
         explanation:
-          "Описание пока слишком общее, поэтому нельзя уверенно выделить один узел.",
+          "Потеря ОЖ снижает эффективность охлаждения и быстро приводит к перегреву даже при исправном термостате.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Неисправен термостат или помпа",
+        confidence: 54,
+        explanation:
+          "Заклинивший термостат или слабая помпа не обеспечивают циркуляцию жидкости в радиаторе.",
+      },
+      {
+        id: makeId("cause"),
+        title: "Вентилятор или засор радиатора",
+        confidence: 43,
+        explanation:
+          "На холостом ходу или в пробке без вентилятора температура растёт; грязный радиатор ухудшает отвод тепла.",
       },
     ],
     checks: [
-      "Уточнить условия: скорость, температура двигателя, поворот/торможение/разгон.",
-      "Сравнить симптом с последними ремонтами в истории обслуживания.",
-      "Проверить пробег с момента последней замены масла, фильтров и ремня ГРМ.",
+      "Остановиться и дать двигателю остыть — не открывать крышку бачка на горячую.",
+      "На холодную проверить уровень ОЖ и следы подтеков под машиной.",
+      "Осмотреть патрубки, радиатор и привод вентилятора.",
+      "Проверить, включается ли вентилятор при прогреве на холостом ходу.",
     ],
-    part_tags: [],
+    part_tags: [
+      makePartTag("Термостат", buildVehicleQuery(vehicle, "термостат двигателя"), "Двигатель", 54),
+      makePartTag("Помпа охлаждения", buildVehicleQuery(vehicle, "помпа водяная"), "Двигатель", 48),
+      makePartTag("Антифриз", buildVehicleQuery(vehicle, "антифриз охлаждающая жидкость"), "Двигатель", 40),
+    ],
   };
 }
 
-function pickScenario(symptoms, vehicle) {
-  const normalizedSymptoms = String(symptoms || "").toLowerCase();
+function pickScenario(payload) {
+  const vehicle = payload.vehicle;
+  const normalizedSymptoms = String(payload.symptoms || "").toLowerCase();
 
+  if (/перегрев|перегрева|температур|антифриз|охлажд|кипит|пар из/.test(normalizedSymptoms)) {
+    return getOverheatingScenario(vehicle);
+  }
   if (/стук|кочк|подвес|люфт|скрип|хруст/.test(normalizedSymptoms)) {
     return getSuspensionScenario(vehicle);
   }
@@ -286,12 +311,12 @@ function pickScenario(symptoms, vehicle) {
     return getBrakeScenario(vehicle);
   }
 
-  return getDefaultScenario();
+  return buildContextualFallback(payload);
 }
 
 export function buildMockDiagnosticReport(payload) {
   const vehicle = payload.vehicle;
-  const scenario = pickScenario(payload.symptoms, vehicle);
+  const scenario = pickScenario(payload);
 
   const recentServiceHint =
     Array.isArray(payload.serviceRecords) && payload.serviceRecords.length > 0
@@ -312,8 +337,11 @@ export function buildMockDiagnosticReport(payload) {
     mileage: Number(payload.mileage) || vehicle.current_mileage || 0,
     symptoms: String(payload.symptoms || "").trim(),
     summary: `${scenario.summary}${recentServiceHint}${garageContextHint}`,
-    safety_note:
-      "Это предварительная рекомендация, а не окончательный диагноз. Для узлов безопасности подтвердите неисправность у механика перед покупкой деталей.",
+    safety_note: /перегрев|перегрева|температур|антифриз|охлажд|кипит|пар из/.test(
+      String(payload.symptoms || "").toLowerCase(),
+    )
+      ? "При постоянном перегреве, паре из-под капота или падении мощности не эксплуатируйте авто — вызовите эвакуатор или механика."
+      : "Это предварительная рекомендация, а не окончательный диагноз. При симптомах безопасности (тормоза, рулевое, утечки, перегрев) обратитесь к механику до покупки деталей.",
     likely_causes: scenario.likely_causes,
     checks: scenario.checks,
     part_tags: scenario.part_tags,

@@ -175,6 +175,19 @@ function extractJsonObject(text) {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+function sanitizeSummary(summary, payload) {
+  const text = String(summary || "").trim();
+  if (!/я могу помочь|уточните условия/i.test(text)) {
+    return text;
+  }
+
+  const vehicle = payload.vehicle;
+  const car = `${vehicle.make} ${vehicle.model} ${vehicle.year}`;
+  const question = String(payload.symptoms || "").trim();
+  const preview = question.length > 90 ? `${question.slice(0, 87)}...` : question;
+  return `По вопросу про ${car}: «${preview}». Ниже — с чего начать проверку и на что обратить внимание.`;
+}
+
 function normalizeReport(rawReport, payload) {
   const vehicle = payload.vehicle;
   const likelyCauses = Array.isArray(rawReport.likely_causes) ? rawReport.likely_causes : [];
@@ -187,10 +200,8 @@ function normalizeReport(rawReport, payload) {
     created_at: new Date().toISOString(),
     mileage: Number(payload.mileage) || vehicle.current_mileage || 0,
     symptoms: String(payload.symptoms || "").trim(),
-    summary:
-      typeof rawReport.summary === "string" && rawReport.summary.trim()
-        ? rawReport.summary.trim()
-        : "ИИ подготовил предварительный разбор симптома.",
+    summary: sanitizeSummary(rawReport.summary, payload) ||
+      "ИИ подготовил предварительный разбор симптома.",
     safety_note:
       typeof rawReport.safety_note === "string" && rawReport.safety_note.trim()
         ? rawReport.safety_note.trim()
@@ -272,7 +283,7 @@ function buildPrompt(payload) {
   return JSON.stringify(
     {
       task:
-        "Ответь как профессиональный автомеханик, автослесарь, автодиагност и консультант по подбору запчастей. Можно отвечать свободно по теме автомобиля, обслуживания, масла, топлива, расхода, ремонта, диагностики, запчастей и функций приложения. Верни только JSON без markdown.",
+        "Ответь как опытный автомеханик, который объясняет клиенту суть проблемы или вопроса. Структурируй ответ: summary — прямой ответ по user_question; likely_causes — вероятные причины или факторы с уверенностью; checks — что проверить своими силами или у механика; safety_note — когда ехать срочно. Верни только JSON без markdown.",
       output_schema: {
         summary: "string",
         safety_note: "string",
@@ -311,16 +322,18 @@ function buildPrompt(payload) {
       timing_belt_entries: timingBeltEntries.slice(0, 10),
       all_vehicle_journals: allVehicleJournals,
       rules: [
-        "Пиши на русском языке.",
-        "Используй все записи приложения по всем автомобилям из all_vehicle_journals: сервис, топливо, масло, доливки, ГРМ, прошлые AI-отчеты, пробег, год и VIN.",
-        "Текущий активный автомобиль помечен is_active=true. Если вопрос явно про текущую машину, отвечай по ней, но можешь сравнивать с другими авто из журнала.",
-        "Если данных недостаточно, честно скажи каких записей не хватает и что стоит внести в приложение.",
-        "Если пользователь спрашивает про расход топлива, анализируй заправки, стиль возможной эксплуатации, свечи, фильтры, датчики, давление шин и тормоза.",
-        "Если пользователь спрашивает про масло, учитывай последнюю замену, доливки, интервал, пробег и допуски производителя.",
-        "Если пользователь спрашивает про запчасти, давай категории деталей и поисковые теги, но не выдумывай точные артикулы без VIN/каталога.",
-        "Для опасных узлов добавь предупреждение обратиться к механику.",
-        "Не выдумывай точный артикул, если его нельзя определить по данным.",
-        "part_tags должны быть категориями деталей, пригодными для поиска в маркетплейсе. Если деталей не нужно, верни пустой массив.",
+        "Пиши на русском языке живым профессиональным тоном — как механик в сервисе, без канцелярита.",
+        "summary: сразу ответь на user_question; упомяни марку, модель, год и пробег; 2–4 предложения; без приветствий и без фраз «я могу помочь», «уточните условия» без конкретики.",
+        "Если вопрос общий (масло, ТО, зима, выбор детали) — дай практичный совет для этой машины; журнал используй только когда он релевантен.",
+        "Если вопрос про симптом — назови 2–4 правдоподобные причины; не пиши «требуется уточнение» как единственную причину.",
+        "Используй записи из all_vehicle_journals: сервис, топливо, масло, доливки, ГРМ, прошлые AI-отчеты.",
+        "Текущий активный автомобиль помечен is_active=true.",
+        "Если данных мало — скажи чего не хватает одной фразой и всё равно дай лучший совет по имеющимся данным.",
+        "likely_causes.explanation — коротко и по делу, как объясняешь клиенту.",
+        "checks — конкретные шаги в порядке приоритета, не общие списки.",
+        "safety_note — когда срочно к механику: перегрев, тормоза, рулевое, утечки, мигающий Check Engine.",
+        "Не выдумывай точный артикул без VIN/каталога; допуски и диапазоны вязкости — можно.",
+        "part_tags — категории для маркетплейса; если детали не нужны, верни пустой массив.",
       ],
     },
     null,
@@ -344,8 +357,10 @@ async function askGemini(payload) {
       systemInstruction: {
         parts: [
           {
-            text:
-              "Ты LogDrive AI: профессиональный автомеханик, автослесарь, автодиагност и автоконсультант по подбору запчастей для любых автомобилей. Отвечай строго JSON по схеме пользователя.",
+            text: `Ты LogDrive AI — опытный автомеханик и автоконсультант.
+Общайся по-человечески: сразу по сути, с отсылкой к машине клиента.
+Запрещено: «я могу помочь», перечисление тем вместо ответа, пустые фразы «уточните условия» без конкретики.
+Отвечай строго JSON по схеме пользователя.`,
           },
         ],
       },
@@ -360,8 +375,8 @@ async function askGemini(payload) {
         },
       ],
       generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 1800,
+        temperature: 0.35,
+        maxOutputTokens: 2400,
         responseMimeType: "application/json",
       },
     }),
@@ -387,14 +402,14 @@ async function askGemini(payload) {
 
 async function analyzeDiagnostics(payload) {
   if (!API_KEY) {
-    return buildMockDiagnosticReport(payload);
+    return { report: buildMockDiagnosticReport(payload), ai_mode: "demo-fallback" };
   }
 
   try {
-    return await askGemini(payload);
+    return { report: await askGemini(payload), ai_mode: "live" };
   } catch (error) {
     console.warn("Gemini failed, using server demo fallback:", error);
-    return buildMockDiagnosticReport(payload);
+    return { report: buildMockDiagnosticReport(payload), ai_mode: "demo-fallback" };
   }
 }
 
@@ -1202,8 +1217,8 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    const report = await analyzeDiagnostics(payload);
-    sendJson(response, 200, report, request);
+    const { report, ai_mode: aiMode } = await analyzeDiagnostics(payload);
+    sendJson(response, 200, { ...report, ai_mode: aiMode }, request);
   } catch (error) {
     console.error(error);
     sendJson(

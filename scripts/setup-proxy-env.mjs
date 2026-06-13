@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const envPath = join(root, ".env");
 const productionEnvPath = join(root, "env", "production.env");
-const PRODUCTION_PROXY_URL = "https://logdrive-proxy.onrender.com";
+const PRODUCTION_PROXY_URL = "https://avto-r0ux.onrender.com";
 
 function parseEnv(content) {
   const values = new Map();

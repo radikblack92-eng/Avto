@@ -3,7 +3,7 @@
     "name": "LogDrive",
     "slug": "logdrive",
     "scheme": "avtojournal",
-    "version": "1.0.7",
+    "version": "1.0.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -18,7 +18,7 @@
     "assetBundlePatterns": ["**/*"],
     "android": {
       "package": "com.radikblack.avtojournal",
-      "versionCode": 22,
+      "versionCode": 26,
       "permissions": ["INTERNET"],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
