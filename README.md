@@ -1,91 +1,136 @@
-# LogDrive - Expo Mobile MVP
+# LogDrive
 
-**LogDrive — сервис, топливо и расходы авто.**
+**A vehicle logbook for everyday motorists.**
 
-Подзаголовок: умный журнал автомобиля.
+LogDrive is an Android app for keeping the important records of one or more cars in one place: mileage, maintenance, fuel, and vehicle-related expenses. Optional online features include AI-assisted vehicle Q&A and parts discovery through a backend proxy.
 
-MVP мобильного приложения для учета обслуживания, топлива и расходов автомобиля на стеке:
+- **Android app:** [LogDrive on RuStore](https://www.rustore.ru/catalog/app/com.radikblack.avtojournal)
+- **Source code:** this repository
+- **Maintainer:** [@radikblack92-eng](https://github.com/radikblack92-eng)
 
-- Expo + React Native + TypeScript
-- React Native StyleSheet UI
-- Zustand + AsyncStorage (персист данных на устройстве)
-- React Navigation (Bottom Tabs + Stack + modal)
+> **Project status:** LogDrive is published on RuStore. The repository is maintained by its original developer. Internationalization is a future direction; do not assume that all languages, currencies, or regional rules are supported yet.
 
-## Локальный запуск (Expo)
+## Features
+
+The current product description includes:
+
+- A garage for multiple vehicles.
+- Mileage tracking and maintenance reminders, including engine-oil and timing-belt service.
+- Fuel fill-up records and fuel-consumption tracking.
+- Vehicle service history and expense records.
+- An optional AI mechanic for vehicle-related questions and symptom analysis.
+- Parts discovery and links to marketplace offers. Availability depends on configured integrations and external services.
+- A local vehicle log that remains available without an internet connection; AI and marketplace features require connectivity.
+
+AI-generated information is a starting point for research, not a substitute for an in-person inspection by a qualified mechanic. Verify part compatibility using the VIN and/or with the seller before ordering.
+
+## Technology
+
+- Expo
+- React Native
+- TypeScript
+- Zustand and AsyncStorage for on-device state persistence
+- React Navigation
+- Node.js backend proxy for optional AI and marketplace integrations
+
+## Run the mobile app locally
+
+Requirements:
+
+- Node.js (use a current LTS release)
+- npm
+- Android Studio and Android SDK for Android builds
+
+Install dependencies and start Expo:
 
 ```bash
 npm install
 npm run start
 ```
 
-## Запуск на Android
+To run on an Android device or emulator with the required local Android tooling:
 
 ```bash
 npm run android
 ```
 
-## AI-диагност и Маркет
+## Optional AI and marketplace backend
 
-Ключи Gemini и TakProdam не вшиваются в APK. Запросы идут через backend-прокси:
+The mobile app talks to the backend proxy in `server/ai-proxy.mjs`. Third-party provider credentials belong on the server, not in the mobile application.
 
-```bash
-cp .env.example .env
-npm run ai:proxy
-```
+1. Copy the example environment file:
 
-### Локальная разработка
+   ```bash
+   cp .env.example .env
+   ```
 
-| Переменная | Назначение |
-|------------|------------|
-| `GEMINI_API_KEY` | Google Gemini (без ключа — demo-fallback на сервере и клиенте) |
-| `GEMINI_MODEL` | Модель Gemini, по умолчанию `gemini-flash-latest` |
-| `TAKPRODAM_API_KEY` | Партнёрский API (Ozon, Wildberries, AliExpress, Avito) |
-| `TAKPRODAM_SOURCE_ID` | ID площадки в [кабинете TakProdam](https://app.takprodam.ru/) |
-| `EXPO_PUBLIC_LOGDRIVE_AI_PROXY_URL` | URL прокси для приложения |
+2. Set the required provider credentials in the server environment, such as `GEMINI_API_KEY`. Add marketplace credentials only if you use those integrations.
+3. Start the proxy:
 
-Для Android Emulator: `http://10.0.2.2:8787`, для реального устройства — IP компьютера в LAN.
+   ```bash
+   npm run ai:proxy
+   ```
 
-### Production (RuStore)
+4. Configure the app's proxy URL:
+   - Android emulator: `http://10.0.2.2:8787`
+   - Physical device on the same local network: use the development computer's LAN IP and port `8787`
+   - Production: use your deployed HTTPS proxy URL
 
-1. `npm run env:setup` — генерирует `.env` (локально) и `env/production.env` (prod/EAS).
-2. Разверните прокси — см. [docs/proxy-deploy.md](./docs/proxy-deploy.md) и `render.yaml`.
-3. Скопируйте в Render/VPS переменные из `env/production.env` (GEMINI, TakProdam, LOGDRIVE_PROXY_*).
-4. `npx eas login` → `npm run env:eas-push` — загрузит URL и ключ в EAS (preview + production).
-5. Пересоберите: `npm run android:release`.
+See [proxy deployment and configuration](docs/proxy-deploy.md) for the full setup.
 
-Прокси endpoints:
+### Important security note
 
-- `GET /health` — статус AI и маркет-интеграций
-- `POST /diagnostics/analyze` — AI-разбор симптомов (Gemini или server demo-fallback)
-- `POST /market/search` — поиск по WB, Яндекс Маркет, Avito, Ozon, AliExpress + TakProdam
+Any Expo app configuration value with the `EXPO_PUBLIC_` prefix is bundled into the client app and can be extracted from a distributed APK. In particular, `EXPO_PUBLIC_LOGDRIVE_PROXY_API_KEY` is **not a secret** and must not be treated as strong authentication. A bearer token embedded in the app can be recovered by users; CORS does not protect a mobile API.
 
-Маркет без TakProdam всё равно работает через live-поиск и fallback-ссылки.
+Keep `GEMINI_API_KEY`, `TAKPRODAM_API_KEY`, and other provider credentials exclusively on the backend. The proxy also needs server-side abuse controls (for example, rate limits, quotas, monitoring, and an appropriate client-authentication design). Review [SECURITY.md](SECURITY.md) before deploying or changing authentication.
 
-## EAS Build (RuStore-ready)
+## Privacy
 
-- `npm run android:preview` - облачная `apk` сборка для внутреннего теста
-- `npm run android:release` - облачная `aab` сборка для публикации
-- `npm run android:local-apk` - локальная `apk` сборка через EAS
+The app's local log is stored on the device. When a user chooses online AI or marketplace features, the information required for that request may be sent to the configured backend and relevant third-party services. Read the [privacy policy](docs/privacy-policy.html) for details.
 
-Перед первым билдом:
+## Development checks
 
 ```bash
-npx eas login
-npx eas init
-npm run android:release
+npm run lint
+npm run build
 ```
 
-Материалы для RuStore: [docs/rustore-listing.md](./docs/rustore-listing.md)  
-Пошаговый релиз: [docs/rustore-release.md](./docs/rustore-release.md)  
-Политика конфиденциальности: [docs/privacy-policy.html](./docs/privacy-policy.html)
+The live proxy smoke test is separate and requires a running proxy with working external integrations:
 
-## Структура
+```bash
+npm run test:proxy
+```
 
-- `src/components` - переиспользуемые UI-компоненты
-- `src/screens` - экраны приложения (Expo mobile, основной продукт)
-- `src/navigation` - конфигурация навигации
-- `src/store/garageStore.ts` - Zustand store мобильного приложения (AI, маркет, журнал)
-- `src/store/useGarageStore.ts` - legacy store для web-прототипа (Vite), без AI/маркета
-- `src/types` - TypeScript-модели
-- `server/ai-proxy.mjs` - backend-прокси AI + маркет
-- `server/diagnostics-mock.mjs` - server-side demo-fallback для диагностики
+Do not run the live proxy smoke test against production unless you intend to make real requests to the configured services.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | Mobile application screens, components, navigation, state, and types |
+| `server/` | Backend proxy for AI and marketplace requests |
+| `docs/` | RuStore release materials, privacy policy, and deployment notes |
+| `scripts/` | Local development, environment, build, and verification scripts |
+| `assets/` | App icons and other bundled assets |
+
+## Internationalization roadmap
+
+The goal is to make LogDrive useful to motorists in different countries. Before describing the app as international, the project still needs verified support for:
+
+- Translated interface strings and locale-aware date/time formats.
+- Distance and fuel-consumption units (for example, km/l and l/100 km, with miles where appropriate).
+- Currency-aware expense display.
+- Region-specific maintenance terminology and service intervals.
+- Country-specific marketplace and data-provider integrations.
+
+These are roadmap items unless they are already implemented and tested in the current release.
+
+## Licensing and contributions
+
+This project is released under the [ISC License](LICENSE). Copyright (c) 2027 radikblack92-eng.
+
+If you want to contribute, open an issue first to discuss the proposed change. Please do not include passwords, API keys, personal data, or other secrets in issues or pull requests.
+
+## Security
+
+Please read [SECURITY.md](SECURITY.md). Do not report vulnerabilities by posting secrets or exploit details in a public issue.
