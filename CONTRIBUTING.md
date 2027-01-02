@@ -11,7 +11,7 @@ Thank you for your interest in LogDrive.
 ## Local setup
 
 1. Install a current Node.js LTS release and npm.
-2. Run `npm ci`.
+2. Run `npm install`. (The lockfile is being reconciled; switch back to `npm ci` once it is synchronized.)
 3. Start the Expo app with `npm run start`.
 4. For Android, use `npm run android` with Android Studio and the Android SDK configured.
 
