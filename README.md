@@ -127,7 +127,7 @@ These are roadmap items unless they are already implemented and tested in the cu
 
 ## Licensing and contributions
 
-The current `package.json` declares the ISC license, but this repository does not yet contain a root-level `LICENSE` file. Until the maintainer adds and confirms the actual license text, public visibility should not be treated as permission to reuse, modify, or redistribute the project.
+This project is released under the [ISC License](LICENSE). Copyright (c) 2027 radikblack92-eng.
 
 If you want to contribute, open an issue first to discuss the proposed change. Please do not include passwords, API keys, personal data, or other secrets in issues or pull requests.
 
