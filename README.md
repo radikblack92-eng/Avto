@@ -44,7 +44,7 @@ Requirements:
 Install dependencies and start Expo:
 
 ```bash
-npm ci
+npm install
 npm run start
 ```
 
