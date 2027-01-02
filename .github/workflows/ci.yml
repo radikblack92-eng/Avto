@@ -26,11 +26,13 @@ jobs:
           node-version: 22
           cache: npm
 
-      # The checked-in lockfile is currently out of sync with package.json.
-      # npm install reconciles it in the ephemeral CI workspace; regenerate and
-      # commit package-lock.json separately once dependency changes are reviewed.
+      # The checked-in lockfile is currently inconsistent and npm cannot resolve it.
+      # Remove it only in this ephemeral runner, then install from package.json.
+      # A reviewed, regenerated lockfile should replace this temporary approach.
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          rm -f package-lock.json
+          npm install --no-audit --no-fund
 
       - name: Lint
         run: npm run lint
